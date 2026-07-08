@@ -1,0 +1,27 @@
+{
+  "name": "garageband-mcp",
+  "version": "0.55.0",
+  "private": true,
+  "type": "module",
+  "description": "MCP bridge for AI-assisted GarageBand control using AXUIElement and CoreMIDI/IAC.",
+  "bin": {
+    "garageband-mcp": "dist/index.js"
+  },
+  "scripts": {
+    "build:native": "swiftc native/GarageBandBridge.swift -o native/garageband-bridge -framework ApplicationServices -framework AppKit -framework AudioToolbox -framework CoreAudio -framework CoreMIDI -framework CoreGraphics",
+    "build:ts": "tsc -p tsconfig.json",
+    "build": "npm run build:native && npm run build:ts",
+    "check": "npm run build && node dist/index.js --self-test"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.17.5",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.13",
+    "typescript": "^5.8.3"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
