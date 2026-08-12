@@ -6585,13 +6585,14 @@ async function main() {
   if (process.argv.includes("--self-test")) {
     const trusted = await runNative(["ax-is-trusted"]);
     const midi = await runNative(["midi-destinations"]);
-    console.log(JSON.stringify({ ok: trusted.ok && midi.ok, trusted, midi }, null, 2));
+    const backgroundSafety = await runNative(["background-safety", APP_ID]);
+    console.log(JSON.stringify({ ok: trusted.ok && midi.ok, trusted, midi, backgroundSafety }, null, 2));
     return;
   }
 
   const server = new McpServer({
     name: "garageband-mcp",
-    version: "0.55.0"
+    version: "0.56.0"
   });
 
   server.registerTool(

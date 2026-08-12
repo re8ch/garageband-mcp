@@ -83,6 +83,40 @@ Run a local smoke check:
 npm run check
 ```
 
+## Product Control Service
+
+The repository also includes a product-facing control plane that wraps the low-level MCP tools with a persistent single-writer queue, isolated project/job directories, WebSocket events, export manifests, and structured aesthetic critique.
+
+```bash
+export GARAGEBAND_PRODUCT_TOKEN="replace-with-a-random-secret"
+npm run product
+```
+
+It binds to `127.0.0.1:47821` by default. Set `GARAGEBAND_PRODUCT_HOST`, `GARAGEBAND_PRODUCT_PORT`, and `GARAGEBAND_PRODUCT_DATA` to override the listener and data root. Do not expose the service beyond a trusted network without setting `GARAGEBAND_PRODUCT_TOKEN` and terminating TLS at a reverse proxy.
+
+Product endpoints:
+
+- `POST /projects` with `name` plus either `sourcePath` or `templateId`
+- `POST /projects/{id}/commands` with a reviewed semantic `tool` and `arguments`, or a deterministic play/stop/record/tempo instruction
+- `POST /projects/{id}/imports` with `sourcePath` or `fileName` plus `dataBase64`
+- `POST /projects/{id}/exports` with `format` (`WAVE`, `AIFF`, `MP3`, or `AAC`)
+- `POST /projects/{id}/critiques` with `sourcePath`
+- `GET /jobs/{id}`, `GET /workers`, and `GET /execution-levels`
+- `WS /sessions/{projectId}` for job and worker events
+
+Each Mac worker holds an exclusive GarageBand writer lease and executes one GarageBand job at a time. Offline critique work remains independent of the DAW. Adding machines later does not change the public job model.
+
+The critique engine always produces eight evidence-backed perception dimensions and a Chinese summary. It uses local FFmpeg/FFprobe features by default. Set `GARAGEBAND_CRITIQUE_MODEL_COMMAND` to an executable that accepts an audio path and returns JSON containing optional `tempo`, `key`, `mood`, `style`, `instruments`, or additional numeric features. This is the stable adapter point for pretrained small models.
+
+Example:
+
+```bash
+curl -H "Authorization: Bearer $GARAGEBAND_PRODUCT_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Dream Demo","sourcePath":"/absolute/path/Dream Demo.band"}' \
+  http://127.0.0.1:47821/projects
+```
+
 The self-test checks:
 
 - whether macOS Accessibility control is trusted;
