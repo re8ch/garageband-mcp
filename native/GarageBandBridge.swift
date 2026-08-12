@@ -52,6 +52,13 @@ func runningApp(bundleID: String) -> NSRunningApplication? {
     NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first
 }
 
+func observeApp(bundleID: String) throws -> NSRunningApplication {
+    guard let app = runningApp(bundleID: bundleID) else {
+        throw BridgeError.message("Application is not running: \(bundleID)")
+    }
+    return app
+}
+
 func pathWithTildeExpanded(_ value: String) -> String {
     NSString(string: value).expandingTildeInPath
 }
@@ -89,7 +96,9 @@ func launchOrActivate(bundleID: String) throws -> NSRunningApplication {
 }
 
 func appElement(bundleID: String) throws -> AXUIElement {
-    let app = try launchOrActivate(bundleID: bundleID)
+    // Reading or acting through Accessibility does not require stealing focus.
+    // Callers that genuinely require the foreground must use launch explicitly.
+    let app = try observeApp(bundleID: bundleID)
     return AXUIElementCreateApplication(app.processIdentifier)
 }
 
@@ -561,7 +570,36 @@ func mouseEvent(type: CGEventType, point: CGPoint, button: CGMouseButton = .left
     event?.post(tap: .cghidEventTap)
 }
 
+func cursorPoint() -> [String: Double] {
+    let point = CGEvent(source: nil)?.location ?? .zero
+    return ["x": point.x, "y": point.y]
+}
+
+func backgroundSafetyAudit(bundleID: String) throws -> [String: Any] {
+    let frontmostBefore = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
+    let cursorBefore = cursorPoint()
+    let app = try observeApp(bundleID: bundleID)
+    let root = AXUIElementCreateApplication(app.processIdentifier)
+    let observed = snapshot(root, depth: 0, maxDepth: 2)
+    let windows = try cgWindows(bundleID: bundleID)
+    let frontmostAfter = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
+    let cursorAfter = cursorPoint()
+    return [
+        "bundleID": bundleID,
+        "pid": app.processIdentifier,
+        "frontmostBefore": frontmostBefore,
+        "frontmostAfter": frontmostAfter,
+        "frontmostUnchanged": frontmostBefore == frontmostAfter,
+        "cursorBefore": cursorBefore,
+        "cursorAfter": cursorAfter,
+        "cursorUnchanged": cursorBefore["x"] == cursorAfter["x"] && cursorBefore["y"] == cursorAfter["y"],
+        "observedRole": observed["role"] ?? "",
+        "windowCount": windows.count
+    ]
+}
+
 func mouseClick(x: Double, y: Double, buttonName: String, clicks: Int) -> [String: Any] {
+    let cursorBefore = cursorPoint()
     let button: CGMouseButton = buttonName == "right" ? .right : .left
     let downType: CGEventType = button == .right ? .rightMouseDown : .leftMouseDown
     let upType: CGEventType = button == .right ? .rightMouseUp : .leftMouseUp
@@ -570,10 +608,15 @@ func mouseClick(x: Double, y: Double, buttonName: String, clicks: Int) -> [Strin
         mouseEvent(type: downType, point: point, button: button)
         mouseEvent(type: upType, point: point, button: button)
     }
-    return ["clicked": ["x": x, "y": y, "button": buttonName, "clicks": max(1, clicks)]]
+    return [
+        "clicked": ["x": x, "y": y, "button": buttonName, "clicks": max(1, clicks)],
+        "cursorBefore": cursorBefore,
+        "cursorAfter": cursorPoint()
+    ]
 }
 
 func mouseDrag(fromX: Double, fromY: Double, toX: Double, toY: Double, durationMs: Double) -> [String: Any] {
+    let cursorBefore = cursorPoint()
     let start = CGPoint(x: fromX, y: fromY)
     let end = CGPoint(x: toX, y: toY)
     mouseEvent(type: .leftMouseDown, point: start)
@@ -585,13 +628,22 @@ func mouseDrag(fromX: Double, fromY: Double, toX: Double, toY: Double, durationM
         Thread.sleep(forTimeInterval: max(0, durationMs / Double(steps)) / 1000)
     }
     mouseEvent(type: .leftMouseUp, point: end)
-    return ["dragged": ["from": ["x": fromX, "y": fromY], "to": ["x": toX, "y": toY]]]
+    return [
+        "dragged": ["from": ["x": fromX, "y": fromY], "to": ["x": toX, "y": toY]],
+        "cursorBefore": cursorBefore,
+        "cursorAfter": cursorPoint()
+    ]
 }
 
 func scrollWheel(deltaX: Int, deltaY: Int) -> [String: Any] {
+    let cursorBefore = cursorPoint()
     let event = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 2, wheel1: Int32(deltaY), wheel2: Int32(deltaX), wheel3: 0)
     event?.post(tap: .cghidEventTap)
-    return ["scrolled": ["deltaX": deltaX, "deltaY": deltaY]]
+    return [
+        "scrolled": ["deltaX": deltaX, "deltaY": deltaY],
+        "cursorBefore": cursorBefore,
+        "cursorAfter": cursorPoint()
+    ]
 }
 
 func midiName(_ object: MIDIObjectRef) -> String {
@@ -1185,7 +1237,7 @@ func terminateApp(bundleID: String, input: [String: Any]) throws -> [String: Any
 }
 
 func cgWindows(bundleID: String) throws -> [[String: Any]] {
-    let app = try launchOrActivate(bundleID: bundleID)
+    let app = try observeApp(bundleID: bundleID)
     guard let infoList = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else {
         throw BridgeError.message("Unable to read CG window list")
     }
@@ -1379,6 +1431,9 @@ func handle(_ args: [String]) throws {
     case "scroll":
         let input = try readStdinJSON()
         printResult(scrollWheel(deltaX: (input["deltaX"] as? Int) ?? 0, deltaY: (input["deltaY"] as? Int) ?? 0))
+    case "background-safety":
+        guard args.count >= 2 else { throw BridgeError.message("Usage: background-safety <bundleID>") }
+        printResult(try backgroundSafetyAudit(bundleID: args[1]))
     case "midi-destinations":
         printResult(["destinations": midiDestinations()])
     case "midi-topology":
