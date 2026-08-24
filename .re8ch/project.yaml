@@ -1,0 +1,22 @@
+apiVersion: governance.re8ch.com/v1alpha1
+kind: ProjectBinding
+metadata:
+  name: garageband-mcp
+spec:
+  parent:
+    catalog: garageband
+    repository: git@gitlab.com:reachievellc/service-backend.git
+    catalogPath: catalogs/garageband/modules/garageband-mcp
+    submodulePath: catalogs/garageband/modules/garageband-mcp/source
+  identity:
+    maintainerAddress: garageband-mcp-maintain@phonaid.com
+    accountClass: project-maintainer
+    googleWorkspacePolicy: eligible
+  workspace:
+    name: garageband-mcp-maintain
+    oneActivePerAccount: true
+    branchPrefix: workspace/garageband-mcp-maintain/
+  contract:
+    transport: branch-pull-request
+    completion: pull-request-closed
+    evidenceAuthority: kubernetes
